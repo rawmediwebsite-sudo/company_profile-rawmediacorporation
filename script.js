@@ -1,6 +1,7 @@
 /* =========================================
    RAW MEDIA INDONESIA - SCRIPT.JS
    Versi Bersih — Tanpa Modal Produk
+   + Rotasi WhatsApp (Round-Robin)
 ========================================= */
 
 (function () {
@@ -367,5 +368,76 @@
             window.open(waLink, '_blank');
         });
     }
+
+    /* =========================================
+       8. ROTASI WHATSAPP (ROUND-ROBIN)
+       Anti-bug:
+       - Cegah double-click
+       - Timeout 8 detik
+       - Cache busting
+       - Fallback error jelas
+       - Aman kalau elemen tidak ada
+    ========================================= */
+    (function initWaRotation() {
+        var ENDPOINT = "https://script.google.com/macros/s/AKfycbzJqY3lyMR8xs_25CAkeiXx3NaVfaVY3_i7g0uKVO_Uoadp0Ir2rZhrfM4NxI8oq_As7Q/exec";
+        var DEFAULT_MSG = "Halo, saya ingin bertanya.";
+        var isOpening = false;
+        var cacheCounter = null; // fallback kalau fetch gagal
+
+        function getWaNumber() {
+            // Kalau ada cache fallback, pakai itu dulu (rotasi lokal)
+            var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var timeoutId = null;
+
+            var fetchPromise = fetch(ENDPOINT + "?t=" + Date.now(), {
+                cache: "no-store",
+                signal: controller ? controller.signal : undefined
+            }).then(function (res) {
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                return res.json();
+            }).then(function (data) {
+                if (!data || !data.ok || !data.number) {
+                    throw new Error((data && data.error) || "Nomor invalid");
+                }
+                return data.number;
+            });
+
+            if (controller) {
+                timeoutId = setTimeout(function () { controller.abort(); }, 8000);
+            }
+
+            return fetchPromise.finally(function () {
+                if (timeoutId) clearTimeout(timeoutId);
+            });
+        }
+
+        function openWA(message) {
+            if (isOpening) return;
+            isOpening = true;
+
+            getWaNumber()
+                .then(function (number) {
+                    var url = "https://wa.me/" + number +
+                        "?text=" + encodeURIComponent(message || DEFAULT_MSG);
+                    window.open(url, "_blank");
+                })
+                .catch(function (err) {
+                    console.error("Gagal ambil nomor WA:", err);
+                    alert("Maaf, gagal menghubungkan ke WhatsApp. Silakan coba lagi.");
+                })
+                .finally(function () {
+                    setTimeout(function () { isOpening = false; }, 1500);
+                });
+        }
+
+        // Event delegation: tangkap klik pada elemen dengan data-wa-message atau #floatingWA
+        document.addEventListener("click", function (e) {
+            var el = e.target.closest("[data-wa-message], #floatingWA");
+            if (!el) return;
+            e.preventDefault();
+            var msg = el.getAttribute("data-wa-message") || DEFAULT_MSG;
+            openWA(msg);
+        });
+    })();
 
 })();
